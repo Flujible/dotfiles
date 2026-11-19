@@ -89,6 +89,12 @@ setup_tw_hooks_symlink() {
 }
 
 setup_tw_hooks_symlink
+
+# Agent skills (Cursor reads ~/.cursor/skills, which links to ~/.agents/skills)
+for skill_dir in "$DOTFILES_DIR"/agents/skills/*/; do
+    [ -d "$skill_dir" ] || continue
+    safe_symlink "${skill_dir%/}" "$HOME/.agents/skills/$(basename "$skill_dir")"
+done
 echo "Symlink configuration up to date."
 echo ""
 
