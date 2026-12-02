@@ -1,14 +1,14 @@
 ---
 name: deliver-backlog
-description: Triage the user's Jira backlog, then deliver every actionable ticket in parallel with one deliver-ticket subagent each, relaying their questions to the user one ticket at a time.
+description: Triage the user's Jira backlog, or named tickets, then deliver every actionable ticket with deliver-ticket: one ticket directly in the chat, several in parallel with one subagent each, relaying their questions to the user one ticket at a time.
 disable-model-invocation: true
 ---
 
 # Deliver backlog
 
-Usage: `/deliver-backlog`.
+Usage: `/deliver-backlog [KEY ...]`. Keys limit the run to those tickets.
 
-The user writes no code: every code change is agent work, run through `deliver-ticket` (`~/.agents/skills/deliver-ticket/SKILL.md`). The user's attention goes on decisions, approvals and conversations with people. This skill is the **orchestrator**: it triages, starts one subagent per actionable ticket, and relays each subagent's stops to the user.
+The user writes no code: every code change is agent work, run through `deliver-ticket` (`~/.agents/skills/deliver-ticket/SKILL.md`). The user's attention goes on decisions, approvals and conversations with people. This skill is the **orchestrator**: it triages, runs delivery, and relays each ticket's stops to the user.
 
 ## Workflow facts
 
@@ -26,7 +26,7 @@ From the Telana Engineering Process Standards doc (`https://docs.google.com/docu
 
 ### 1. Gather
 
-Atlassian MCP (`plugin-atlassian-atlassian`), cloudId `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. Run `searchJiraIssuesUsingJql` with `write_to_file: true`:
+Atlassian MCP (`plugin-atlassian-atlassian`), cloudId `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. With keys, run `getJiraIssue` and `listJiraIssueComments` for each. Otherwise run `searchJiraIssuesUsingJql` with `write_to_file: true`:
 
 ```
 resolution = Unresolved AND status in ("Backlog", "Developing") AND (assignee = currentUser() OR "Developer" = currentUser()) ORDER BY status, updated DESC
@@ -36,31 +36,33 @@ Fetch `summary`, `status`, `assignee`, `description`, `parent`, `issuelinks` and
 
 PRs and local state (`gh` needs `full_network`): `gh search prs --author=@me --state=open --json repository,number,title,isDraft,url`, matched to backlog tickets by key, ignoring the rest; `git worktree list`; `.scratch/<KEY>/progress.md` files from earlier runs.
 
-Done when every backlog ticket has its description and latest comments.
+Done when every ticket in the run has its description and latest comments.
 
 ### 2. Classify
 
-Put every backlog ticket in exactly one bucket:
+Put every ticket in exactly one bucket:
 
 | Bucket | Meaning |
 | --- | --- |
-| Deliver | Code work: a `deliver-ticket` subagent runs it |
+| Deliver | Code work, run through `deliver-ticket` |
 | Needs the user | Non-code work: training, talking to a named person |
 | Parked | External dependency or an empty ticket; say what would unpark it |
 
-Note **file clusters**: Deliver tickets likely to touch the same files or modules. Within a cluster, start the next ticket only when the previous one reaches Ready for review. Note when one ticket's description or `AGENTS.md` answers another's open question, so its subagent gets the pointer. Note any ticket of the user's that blocks another, as `A → B`.
+Note **file clusters**: Deliver tickets likely to touch the same files or modules. Within a cluster, start the next ticket only when the previous one reaches Ready for review. Note when one ticket's description or `AGENTS.md` answers another's open question, so its delivery gets the pointer. Note any ticket of the user's that blocks another, as `A → B`.
 
 ### 3. Report and confirm
 
-Lead with one sentence: how many tickets are in the backlog, how many go to Deliver, and the most important finding. Then the buckets in table order, skipping empty ones, one line per ticket: `KEY: plain summary. Next move.` Then the planned run: which tickets start now and which wait behind a cluster. End with any questions and wait.
+Lead with one sentence: how many tickets are in the run, how many go to Deliver, and the most important finding. Then the buckets in table order, skipping empty ones, one line per ticket: `KEY: plain summary. Next move.` Then the planned run: which tickets start now and which wait behind a cluster. End with any questions and wait.
 
 Done when the user confirms the run.
 
-### 4. Start subagents
+### 4. Start delivery
 
 Before starting, check the main checkout has `node_modules` and `.scratch/` is git-ignored.
 
-Start one subagent per Deliver ticket with the Task tool: `subagent_type: generalPurpose`, `model: claude-opus-5-5-high`, `run_in_background: true`, description `<KEY> deliver`. At most 4 run at once; a subagent paused at a stop is not running. Start the next queued ticket whenever one pauses or finishes. Prompt:
+**One startable ticket**: run `deliver-ticket` in direct mode in this chat. Read its SKILL.md and follow it; skip step 5.
+
+**Several**: start one subagent per ticket with the Task tool: `subagent_type: generalPurpose`, `model: claude-sonnet-5-5-high`, `run_in_background: true`, description `<KEY> deliver`. At most 4 run at once; a subagent paused at a stop is not running. Start the next queued ticket whenever one pauses or finishes. Prompt:
 
 ```markdown
 Deliver Jira ticket <KEY> in subagent mode. Read `~/.agents/skills/deliver-ticket/SKILL.md` and follow it.
@@ -70,11 +72,10 @@ Deliver Jira ticket <KEY> in subagent mode. Read `~/.agents/skills/deliver-ticke
 - Skills the deliver-ticket skill names are in your available skills; read each one's SKILL.md when its step comes.
 - You cannot ask the user anything directly. Every question is a stop: end your turn with it, first line `STOP <KEY> <kind>`. You will be resumed with the answer.
 - <pointers from step 2: related tickets, answers found elsewhere>
+- <changes the user asked for at the findings stop, when handing over a ticket>
 ```
 
-Record each subagent id in that ticket's `progress.md` under the header.
-
-Done when every startable ticket has a running subagent.
+Done when every startable ticket is running.
 
 ### 5. Relay
 
@@ -89,14 +90,16 @@ A subagent's final message is a stop when its first line is `STOP <KEY> <kind>`.
 
 Resume that ticket's subagent with the user's answer verbatim (Task `resume: <id>`). Other tickets keep working meanwhile; never mix two tickets in one item.
 
-Handle these stops yourself before anything reaches the user:
+Handle these stops yourself:
 
-- `install`: when the main checkout has no uncommitted changes, run `git checkout staging`, `git pull --ff-only`, then `yarn install` in its root and in `functions/`, then resume every subagent waiting on it. With uncommitted changes, ask the user.
+- `install`: run the install from `deliver-ticket`'s Dependencies section, then resume every subagent waiting on it.
+- `browser`: run `deliver-ticket` step 9 here in the chat, from the stop's list, so the user watches it live. Then resume the subagent with the path to `validation.md` and one line per criterion, met or not met.
+- `findings` answered with mechanical changes only (renames, types, constants, test tidy-ups, testing-notes wording): start a fresh `composer-2.5` subagent with the prompt above and the changes in its last bullet, instead of resuming; it takes over the ticket from `progress.md`.
 
-When a subagent fails, runs out of usage or its id is lost, start a fresh one with the same prompt: `deliver-ticket` resumes from `progress.md`.
+Subagent ids last only for the chat that started them. When a subagent fails, runs out of usage or its id is lost, start a fresh one with the same prompt: `deliver-ticket` resumes from `progress.md`.
 
 Done when every Deliver ticket is at `Phase: done` or the user stops the run. End with the board.
 
 ## Resuming the run
 
-A re-run runs steps 1 to 3 as usual, so new and returned tickets join. In step 4, a ticket with a `progress.md` gets its recorded subagent resumed by id, or a fresh one when that fails.
+A re-run runs steps 1 to 3 as usual, so new and returned tickets join. In step 4 every ticket starts fresh, and `deliver-ticket` resumes from its `progress.md`.

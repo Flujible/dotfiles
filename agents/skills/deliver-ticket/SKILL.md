@@ -27,7 +27,7 @@ Jira site cloudId: `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. `gh` and `git fetch`/
 
 **Direct mode** (run in a chat): ask the user in chat and wait.
 
-**Subagent mode**: end your turn with the stop as your final message, first line `STOP <KEY> <kind>`, where kind is `grill`, `spec-seams`, `mismatch`, `install`, `findings`, `blocked` or `ready-for-review`. Any other point where a step says "ask" is a `blocked` stop. The orchestrator relays it verbatim and resumes you with the user's answer. Write every stop so it reads cold: the user has not seen your work.
+**Subagent mode**: end your turn with the stop as your final message, first line `STOP <KEY> <kind>`, where kind is `grill`, `spec-seams`, `mismatch`, `install`, `browser`, `findings`, `blocked` or `ready-for-review`. Any other point where a step says "ask" is a `blocked` stop. The orchestrator relays it verbatim and resumes you with the user's answer. Write every stop so it reads cold: the user has not seen your work.
 
 Before every stop, update `progress.md` so a fresh agent could resume from it.
 
@@ -53,6 +53,12 @@ Counters: review rounds N/3 · CI attempts N/3 · Copilot rounds N/5
 - <date>: <one line per phase completed>
 ```
 
+## Dependencies
+
+Worktrees share the main checkout's `node_modules`, so the main checkout's install must match the worktree's lockfiles. Check from the worktree root and from its `functions/`: `yarn check --integrity` prints `success Folder in sync.` when they match.
+
+When it fails: in direct mode, when the main checkout has no uncommitted changes, run `git checkout staging`, `git pull --ff-only`, then `yarn install` in its root and in `functions/`, then check again; with uncommitted changes, ask. In subagent mode, stop as `install`. Run installs with `required_permissions: ["all"]`: the sandboxed network times out on the registry. Yarn 1 has no per-package install from the lockfile, so install in full.
+
 ## Steps
 
 ### 1. Resume
@@ -76,10 +82,11 @@ Done when you know the phase to start from.
 
 Then set up the worktree, where every later step works, including grilling's glossary and ADR edits and a repo spec:
 
-1. Reuse the ticket's worktree, or create it: `git worktree add .scratch/worktrees/<KEY> <KEY>` when branch `<KEY>` exists locally or on origin, else `git worktree add .scratch/worktrees/<KEY> -b <KEY> origin/staging`. Link `node_modules` and `functions/node_modules` to the main checkout's with absolute paths, and copy `.env` and `functions/.env` from it. Never run an install in a worktree. Confirm `git branch --show-current` is `<KEY>`.
+1. Reuse the ticket's worktree, or create it: `git worktree add .scratch/worktrees/<KEY> <KEY>` when branch `<KEY>` exists locally or on origin, else `git worktree add .scratch/worktrees/<KEY> -b <KEY> origin/staging`. A reused worktree at `.scratch/<KEY>` occupies the notes folder: move it first with `git worktree move .scratch/<KEY> .scratch/worktrees/<KEY>`, with `required_permissions: ["all"]`: the sandbox moves the folder but blocks the `.git/worktrees` update, which `git worktree repair .scratch/worktrees/<KEY>` then fixes. Link `node_modules` and `functions/node_modules` to the main checkout's with absolute paths, and copy `.env` and `functions/.env` from it. Never run an install in a worktree. Confirm `git branch --show-current` is `<KEY>`.
 2. Merge `origin/staging` into `<KEY>`; never rebase. Resolve trivial conflicts; stop as `blocked` on anything else.
+3. Check dependencies (see Dependencies).
 
-Done when every source is read or recorded as unreachable, and the worktree is on `<KEY>` with `origin/staging` merged.
+Done when every source is read or recorded as unreachable, and the worktree is on `<KEY>` with `origin/staging` merged and dependencies in sync.
 
 ### 3. Triage
 
@@ -120,12 +127,10 @@ Done when `progress.md` names the spec source.
 
 ### 6. Implement
 
-1. **Sync.** When `origin/staging` has moved since step 2, merge it again.
+1. **Sync.** When `origin/staging` has moved since step 2, merge it again and check dependencies.
 2. **Build the change** against the spec. Bugs: `diagnosing-bugs` to a root cause first, then a test-first fix with `tdd`. A diagnosis that needs a product decision goes back to step 4. Returned tickets: fix each QA problem, diagnosing it like a bug, and handle unaddressed human comments with `address-review` steps 3 to 6 only, treating the worktree as the user's checkout. Its summary and needs-you items go to the findings stop instead of its steps 7 and 8; accepted needs-you fixes are made after the findings answer, as its step 8 describes. Its step 9 runs in step 11.
 3. **Commit** locally as `<KEY>: <summary>`, hooks running. Skipping a hook (e.g. `SKIP=eslint` for errors already on staging) needs the user's OK: a `blocked` stop with the evidence.
-4. **Checks**, one-shot: `yarn lint`, `yarn typecheck`, then each changed test file and React Doctor, run as `AGENTS.md` specifies.
-
-Out-of-date dependencies (a module missing or a version mismatch): in direct mode, when the main checkout has no uncommitted changes, run `git checkout staging`, `git pull --ff-only`, then `yarn install` in its root and in `functions/`, then retry; with uncommitted changes, ask. In subagent mode, stop as `install`.
+4. **Checks**, one-shot: `yarn lint`, `yarn typecheck`, then each changed test file and React Doctor, run as `AGENTS.md` specifies. A missing module or version mismatch means out-of-date dependencies (see Dependencies).
 
 Done when every acceptance criterion and QA problem has code, and every check passes or fails only on errors already on staging.
 
@@ -145,11 +150,19 @@ Done when the draft notes are written to `progress.md` or the existing notes are
 
 ### 9. Browser check
 
+The user watches this step live, so it runs in the main chat. In subagent mode, present a `browser` stop instead: the worktree path, then every acceptance criterion, testing-notes test and QA problem reproduction to walk, each with the data to use (site, device, date range). The orchestrator runs this step and resumes you with the results in `validation.md`.
+
+Before each criterion, tell the user in a sentence what you are about to check; show each screenshot as it is recorded.
+
 1. Take the browser lock: `mkdir .scratch/browser.lock` in the main checkout succeeds. When it exists, wait and retry each minute; one ticket uses the browser at a time.
-2. Serve the worktree over HTTP, both in the background: the backend with `yarn serve` in `functions/` (port 5001), and the app with `HTTPS=false BROWSER=none yarn start` (`http://localhost:3000`). Wait until both respond.
+2. Serve the worktree over HTTP in the background. The backend's CORS (`functions/cors_options.js`) accepts the app only from `localhost:3000` or `localhost:5000`, so the app needs port 3000. Check each port first with `lsof -nP -iTCP:<port> -sTCP:LISTEN`:
+   - Backend, port 5001: reuse a listening backend when `git diff --quiet origin/staging -- functions` passes. Otherwise run `yarn serve` in the worktree's `functions/`, asking the user to stop whatever holds 5001.
+   - App, port 3000: when taken, ask the user to stop that process. Then run `HTTPS=false BROWSER=none yarn start` from the worktree.
+
+   Wait until both respond.
 3. Log in with `local-browser-login`, using `--base-url http://localhost:3000`, and use the `cursor-ide-browser` tools from there. Log in again whenever the login page appears; when login still fails after its troubleshooting, stop as `blocked`.
 4. Walk every acceptance criterion, every testing-notes test, and every QA problem's reproduction steps. For each, record met or not met, the steps, and a screenshot saved to `.scratch/<KEY>/evidence/`, in `.scratch/<KEY>/evidence/validation.md`.
-5. Stop both servers and `rmdir .scratch/browser.lock`.
+5. Stop the servers you started and `rmdir .scratch/browser.lock`. When the user stopped a process for you, tell them its port is free again.
 
 An unmet criterion goes back to step 6 when the fix is clear; otherwise it goes to the findings stop.
 
