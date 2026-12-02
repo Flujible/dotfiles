@@ -91,7 +91,7 @@ Resume that ticket's subagent with the user's answer verbatim (Task `resume: <id
 
 Handle these stops yourself before anything reaches the user:
 
-- `install`: when the main checkout has no uncommitted changes, run `git checkout staging`, `git pull --ff-only` and `yarn install` there, then resume every subagent waiting on it. With uncommitted changes, ask the user.
+- `install`: when the main checkout has no uncommitted changes, run `git checkout staging`, `git pull --ff-only`, then `yarn install` in its root and in `functions/`, then resume every subagent waiting on it. With uncommitted changes, ask the user.
 
 When a subagent fails, runs out of usage or its id is lost, start a fresh one with the same prompt: `deliver-ticket` resumes from `progress.md`.
 
