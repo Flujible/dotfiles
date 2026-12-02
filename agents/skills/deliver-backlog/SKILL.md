@@ -20,20 +20,7 @@ From the Telana Engineering Process Standards doc (`https://docs.google.com/docu
 - CI moves tickets to Done on deploy.
 - Billing follows the Developing state, which holds at most one ticket; the user alone moves tickets into it. Agents work every ticket locally whatever its state.
 
-**Responsibility.** A ticket is the user's when it is unresolved and either lists the user in the `Developer` field, or is assigned to the user in a To Do category state.
-
-| State | Whose move |
-| --- | --- |
-| Backlog | The user: agent work, new or returned |
-| Developing | The user's tracked ticket: agent work |
-| Blocked | Whoever the latest comment names as the blocker |
-| Ready for review | Reviewers (queue) |
-| Reviewing | The assigned reviewer |
-| Ready For Test | QA (queue) |
-| Testing | QA (assigned tester) |
-| Ready For Production | Release: passed QA and merged to `staging` |
-
-A state missing from this table: report its name and ask the user what it means, then add it here.
+**The backlog** is every unresolved ticket in Backlog (the To Do column) or Developing that is assigned to the user or lists them in the `Developer` field. Tickets in any other state are with reviewers, QA or release, and out of scope.
 
 ## Steps
 
@@ -42,35 +29,30 @@ A state missing from this table: report its name and ask the user what it means,
 Atlassian MCP (`plugin-atlassian-atlassian`), cloudId `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. Run `searchJiraIssuesUsingJql` with `write_to_file: true`:
 
 ```
-resolution = Unresolved AND ("Developer" = currentUser() OR (assignee = currentUser() AND statusCategory = "To Do")) ORDER BY status, updated DESC
+resolution = Unresolved AND status in ("Backlog", "Developing") AND (assignee = currentUser() OR "Developer" = currentUser()) ORDER BY status, updated DESC
 ```
 
-Fetch `summary`, `status`, `assignee` first; then `description`, `parent`, `issuelinks` and `comment` with `view: "evidence"` for every Backlog, Developing and Blocked ticket, in one query.
+Fetch `summary`, `status`, `assignee`, `description`, `parent`, `issuelinks` and `comment`, with `view: "evidence"`.
 
-Also run `assignee = currentUser() AND resolution = Unresolved AND statusCategory != "To Do"`; tickets it returns that the first did not go in **Check ownership**.
+PRs and local state (`gh` needs `full_network`): `gh search prs --author=@me --state=open --json repository,number,title,isDraft,url`, matched to backlog tickets by key, ignoring the rest; `git worktree list`; `.scratch/<KEY>/progress.md` files from earlier runs.
 
-PRs and local state (`gh` needs `full_network`): `gh search prs --author=@me --state=open --json repository,number,title,isDraft,url`, matched to tickets by key; `git worktree list`; `.scratch/<KEY>/progress.md` files from earlier runs.
-
-Done when every responsible ticket has its state, and every Backlog, Developing and Blocked ticket has its description and latest comments.
+Done when every backlog ticket has its description and latest comments.
 
 ### 2. Classify
 
-Put every responsible ticket in exactly one bucket:
+Put every backlog ticket in exactly one bucket:
 
 | Bucket | Meaning |
 | --- | --- |
-| Deliver | Backlog or Developing: a `deliver-ticket` subagent runs it |
+| Deliver | Code work: a `deliver-ticket` subagent runs it |
 | Needs the user | Non-code work: training, talking to a named person |
-| Waiting on others | Blocked; name the person or team from the latest comment |
 | Parked | External dependency or an empty ticket; say what would unpark it |
-| Check ownership | From step 1's second query |
-| No action | With reviewers or QA, or Ready For Production; list keys only |
 
 Note **file clusters**: Deliver tickets likely to touch the same files or modules. Within a cluster, start the next ticket only when the previous one reaches Ready for review. Note when one ticket's description or `AGENTS.md` answers another's open question, so its subagent gets the pointer. Note any ticket of the user's that blocks another, as `A → B`.
 
 ### 3. Report and confirm
 
-Lead with one sentence: how many tickets are the user's, how many go to Deliver, and the most important finding. Then the buckets in table order, skipping empty ones, one line per ticket: `KEY: plain summary. Next move.` Then the planned run: which tickets start now and which wait behind a cluster. End with any questions (unknown states, ownership) and wait.
+Lead with one sentence: how many tickets are in the backlog, how many go to Deliver, and the most important finding. Then the buckets in table order, skipping empty ones, one line per ticket: `KEY: plain summary. Next move.` Then the planned run: which tickets start now and which wait behind a cluster. End with any questions and wait.
 
 Done when the user confirms the run.
 
