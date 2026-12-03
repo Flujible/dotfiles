@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Deliver ticket
 
-Usage: `/deliver-ticket <KEY>`, run in a chat or as a subagent of `deliver-backlog`.
+Usage: `/deliver-ticket <KEY>`, run in a chat or as a subagent of `deliver-backlog`. Start the chat on `claude-sonnet-5-5-high` and keep it there: switching model mid-chat rewrites the whole prompt cache.
 
 The user writes no code and controls the flow: which PRs are raised, and when, and which tickets enter Ready for review. Nothing reaches GitHub before the user approves at the findings stop, and no Jira status changes except the final move to Ready for review, made on the user's yes.
 
@@ -27,9 +27,25 @@ Jira site cloudId: `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. `gh` and `git fetch`/
 
 **Direct mode** (run in a chat): ask the user in chat and wait.
 
-**Subagent mode**: end your turn with the stop as your final message, first line `STOP <KEY> <kind>`, where kind is `grill`, `spec-seams`, `mismatch`, `install`, `browser`, `findings`, `blocked` or `ready-for-review`. Any other point where a step says "ask" is a `blocked` stop. The orchestrator relays it verbatim and resumes you with the user's answer. Write every stop so it reads cold: the user has not seen your work.
+**Subagent mode**: end your turn with the stop as your final message, first line `STOP <KEY> <kind>`, where kind is `grill`, `spec-seams`, `mismatch`, `install`, `findings`, `blocked` or `ready-for-review`. Any other point where a step says "ask" is a `blocked` stop. The orchestrator relays it verbatim and resumes you with the user's answer. Write every stop so it reads cold: the user has not seen your work.
 
 Before every stop, update `progress.md` so a fresh agent could resume from it.
+
+## Phases
+
+In direct mode the chat is the **orchestrator**: it keeps the stops, the grilling and the Jira and GitHub writes, and runs each heavy phase in a fresh subagent so its own context stays small. That replaces handing off to a new chat. In subagent mode, run every phase inline: `deliver-backlog` already gives the ticket its own context.
+
+| Phase | Runner | Model |
+| --- | --- | --- |
+| Steps 1, 3 summary, 4, 10, 11, 14 | Orchestrator | chat model |
+| Steps 2 and 3 (investigate, triage) | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
+| Step 6 for a bug (diagnose, fix) | `generalPurpose` subagent | `claude-opus-5-5-high` |
+| Step 6 for other work, step 8 | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
+| Step 7 reviewers | as step 7 says | `claude-opus-5-5-high` |
+| Step 9 (browser check) | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
+| Steps 12 and 13 | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
+
+Pass the model explicitly on every Task call. Brief each phase subagent with: the key, the main checkout and worktree paths, `Read ~/.agents/skills/deliver-ticket/SKILL.md and run step <N> for <KEY>; progress.md and the spec hold the state`, any decisions or user answers since the last phase, and `Return: under 300 words: what changed, results, open questions`. A subagent that needs the user ends with a stop line as in subagent mode; relay it, then `resume` that subagent with the answer. Each phase is done when its step's done-condition holds and `progress.md` records it; check the summary against `progress.md` before moving on.
 
 ## Progress file
 
@@ -55,9 +71,25 @@ Counters: review rounds N/3 · CI attempts N/3 · Copilot rounds N/5
 
 ## Dependencies
 
-Worktrees share the main checkout's `node_modules`, so the main checkout's install must match the worktree's lockfiles. Check from the worktree root and from its `functions/`: `yarn check --integrity` prints `success Folder in sync.` when they match.
+Worktrees link to the main checkout's `node_modules`, which reflects the main checkout's last install, not any branch. Check with `~/.agents/skills/deliver-ticket/scripts/check-deps.sh <worktree>`. It prints `OK` or one line per problem:
 
-When it fails: in direct mode, when the main checkout has no uncommitted changes, run `git checkout staging`, `git pull --ff-only`, then `yarn install` in its root and in `functions/`, then check again; with uncommitted changes, ask. In subagent mode, stop as `install`. Run installs with `required_permissions: ["all"]`: the sandboxed network times out on the registry. Yarn 1 has no per-package install from the lockfile, so install in full.
+- `DIFFERS`: the worktree's `package.json` or `yarn.lock` differs from the main checkout's.
+- `STALE`: the installed packages no longer match their lockfile.
+- `MISSING`: a declared package is absent, usually after an interrupted install.
+- `BAD_LINK` or `NO_MODULES`: the worktree's link is wrong or missing; recreate it as step 2 describes.
+
+To fix `STALE` or `MISSING`, or a `DIFFERS` that comes from staging moving on, update the main checkout. When it is on `staging` with no uncommitted changes, run `git fetch origin staging`, then `git merge --ff-only origin/staging` and `yarn install --frozen-lockfile --network-timeout 600000` in each failing folder (root, `functions/`). When it is on another branch or has uncommitted changes, ask.
+
+When the ticket branch itself changes dependencies, the main checkout cannot match it. Replace the worktree's `node_modules` link with its own install: `rm node_modules` (only the link), then the same `yarn install` in the worktree.
+
+Rules for every install:
+
+- Run it with `required_permissions: ["all"]`; the sandboxed network times out on the registry.
+- Run one install per folder at a time, and never interrupt one: a killed install leaves packages missing. When it outlasts the shell timeout, wait for its terminal to finish.
+- Change dependencies only on the ticket branch, never with `yarn add` in the main checkout.
+- In subagent mode, stop as `install` instead of updating the main checkout.
+
+Run the check again after the install.
 
 ## Steps
 
@@ -82,7 +114,7 @@ Done when you know the phase to start from.
 
 Then set up the worktree, where every later step works, including grilling's glossary and ADR edits and a repo spec:
 
-1. Reuse the ticket's worktree, or create it: `git worktree add .scratch/worktrees/<KEY> <KEY>` when branch `<KEY>` exists locally or on origin, else `git worktree add .scratch/worktrees/<KEY> -b <KEY> origin/staging`. A reused worktree at `.scratch/<KEY>` occupies the notes folder: move it first with `git worktree move .scratch/<KEY> .scratch/worktrees/<KEY>`, with `required_permissions: ["all"]`: the sandbox moves the folder but blocks the `.git/worktrees` update, which `git worktree repair .scratch/worktrees/<KEY>` then fixes. Link `node_modules` and `functions/node_modules` to the main checkout's with absolute paths, and copy `.env` and `functions/.env` from it. Never run an install in a worktree. Confirm `git branch --show-current` is `<KEY>`.
+1. Reuse the ticket's worktree, or create it: `git worktree add .scratch/worktrees/<KEY> <KEY>` when branch `<KEY>` exists locally or on origin, else `git worktree add .scratch/worktrees/<KEY> -b <KEY> origin/staging`. A reused worktree at `.scratch/<KEY>` occupies the notes folder: move it first with `git worktree move .scratch/<KEY> .scratch/worktrees/<KEY>`, with `required_permissions: ["all"]`: the sandbox moves the folder but blocks the `.git/worktrees` update, which `git worktree repair .scratch/worktrees/<KEY>` then fixes. Link `node_modules` and `functions/node_modules` to the main checkout's with absolute paths, and copy `.env` and `functions/.env` from it. Install in a worktree only as Dependencies describes. Confirm `git branch --show-current` is `<KEY>`.
 2. Merge `origin/staging` into `<KEY>`; never rebase. Resolve trivial conflicts; stop as `blocked` on anything else.
 3. Check dependencies (see Dependencies).
 
@@ -129,7 +161,7 @@ Done when `progress.md` names the spec source.
 
 1. **Sync.** When `origin/staging` has moved since step 2, merge it again and check dependencies.
 2. **Build the change** against the spec. Bugs: `diagnosing-bugs` to a root cause first, then a test-first fix with `tdd`. A diagnosis that needs a product decision goes back to step 4. Returned tickets: fix each QA problem, diagnosing it like a bug, and handle unaddressed human comments with `address-review` steps 3 to 6 only, treating the worktree as the user's checkout. Its summary and needs-you items go to the findings stop instead of its steps 7 and 8; accepted needs-you fixes are made after the findings answer, as its step 8 describes. Its step 9 runs in step 11.
-3. **Commit** locally as `<KEY>: <summary>`, hooks running. Skipping a hook (e.g. `SKIP=eslint` for errors already on staging) needs the user's OK: a `blocked` stop with the evidence.
+3. **Commit** locally as `<KEY>: <summary>`, hooks running.
 4. **Checks**, one-shot: `yarn lint`, `yarn typecheck`, then each changed test file and React Doctor, run as `AGENTS.md` specifies. A missing module or version mismatch means out-of-date dependencies (see Dependencies).
 
 Done when every acceptance criterion and QA problem has code, and every check passes or fails only on errors already on staging.
@@ -150,10 +182,6 @@ Done when the draft notes are written to `progress.md` or the existing notes are
 
 ### 9. Browser check
 
-The user watches this step live, so it runs in the main chat. In subagent mode, present a `browser` stop instead: the worktree path, then every acceptance criterion, testing-notes test and QA problem reproduction to walk, each with the data to use (site, device, date range). The orchestrator runs this step and resumes you with the results in `validation.md`.
-
-Before each criterion, tell the user in a sentence what you are about to check; show each screenshot as it is recorded.
-
 1. Take the browser lock: `mkdir .scratch/browser.lock` in the main checkout succeeds. When it exists, wait and retry each minute; one ticket uses the browser at a time.
 2. Serve the worktree over HTTP in the background. The backend's CORS (`functions/cors_options.js`) accepts the app only from `localhost:3000` or `localhost:5000`, so the app needs port 3000. Check each port first with `lsof -nP -iTCP:<port> -sTCP:LISTEN`:
    - Backend, port 5001: reuse a listening backend when `git diff --quiet origin/staging -- functions` passes. Otherwise run `yarn serve` in the worktree's `functions/`, asking the user to stop whatever holds 5001.
@@ -170,7 +198,7 @@ Done when every criterion and test has a recorded result and the lock is release
 
 ### 10. Findings stop
 
-Draft `.scratch/<KEY>/pr-body.md` with the `pr` skill and the repo's PR template; its Evidence section summarises `validation.md` in text.
+Draft `.scratch/<KEY>/pr-body.md` with the `pr` skill and the repo's PR template; its Evidence section summarises `validation.md` in text. Embed the screenshots behind any unmet criterion in the stop. Embed the screenshots behind any unmet criterion in the stop.
 
 Present a `findings` stop that leads with what the user must decide, in this order, omitting anything green or expected:
 
@@ -178,7 +206,7 @@ Present a `findings` stop that leads with what the user must decide, in this ord
 2. Needs-you human comments, each with the planned change and draft reply.
 3. Judgement calls from code review.
 4. Assumptions adopted without asking.
-5. Hook skips or checks failing on pre-existing errors.
+5. Checks failing on pre-existing errors.
 6. The testing notes draft, in a fenced `text` block, when new or rewritten, saying whether it replaces existing notes.
 
 When nothing needs the user, items 1 to 5 collapse to one line: `<KEY>: all criteria met, checks green, review clean.` End with `Approve to raise the PR.`, or `Approve to post the testing notes and raise the PR.` when item 6 is present.

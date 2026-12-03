@@ -58,7 +58,7 @@ Done when the user confirms the run.
 
 ### 4. Start delivery
 
-Before starting, check the main checkout has `node_modules` and `.scratch/` is git-ignored.
+Before starting, check `.scratch/` is git-ignored, and fix the main checkout's dependencies as `deliver-ticket`'s Dependencies section describes, so no ticket starts on a stale install. With no worktree yet, run its check script on the main checkout itself.
 
 **One startable ticket**: run `deliver-ticket` in direct mode in this chat. Read its SKILL.md and follow it; skip step 5.
 
@@ -92,8 +92,7 @@ Resume that ticket's subagent with the user's answer verbatim (Task `resume: <id
 
 Handle these stops yourself:
 
-- `install`: run the install from `deliver-ticket`'s Dependencies section, then resume every subagent waiting on it.
-- `browser`: run `deliver-ticket` step 9 here in the chat, from the stop's list, so the user watches it live. Then resume the subagent with the path to `validation.md` and one line per criterion, met or not met.
+- `install`: fix the main checkout as `deliver-ticket`'s Dependencies section describes, once for every subagent waiting on it, then resume them all.
 - `findings` answered with mechanical changes only (renames, types, constants, test tidy-ups, testing-notes wording): start a fresh `composer-2.5` subagent with the prompt above and the changes in its last bullet, instead of resuming; it takes over the ticket from `progress.md`.
 
 Subagent ids last only for the chat that started them. When a subagent fails, runs out of usage or its id is lost, start a fresh one with the same prompt: `deliver-ticket` resumes from `progress.md`.
