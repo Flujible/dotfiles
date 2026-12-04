@@ -13,10 +13,10 @@ The user writes no code and controls the flow: which PRs are raised, and when, a
 ## Terms
 
 - **Self**: the authenticated `gh` user.
-- **Human comment**: a GitHub PR comment, inline or PR-level, written by a person other than the self. It is **unaddressed** when its thread is unresolved and its last comment is by that person. A thread answered by the self or a `[Cursor] ` reply waits for the reviewer to resolve it; reviewers resolve their own threads.
-- **Returned ticket**: a ticket with an existing branch or PR that came back from review or QA, both of which move it to Backlog. A failed review leaves unaddressed human comments on the PR.
+- **Human comment**: a comment in a GitHub PR review thread (the resolvable comments left on lines of code), written by a person other than the self. It is **unaddressed** when its thread is unresolved and its last comment is by that person. A thread answered by the self or a `[Cursor] ` reply waits for the reviewer to resolve it; reviewers resolve their own threads.
+- **Returned ticket**: a ticket whose PR came back from review or QA, both of which move it to Backlog. Only a ticket with a PR gets past Developing, so every returned ticket has one. A failed review leaves unaddressed human comments on the PR.
 - **QA problem**: a problem reported in a Jira comment when manual QA fails. Comments made since the ticket last entered Ready For Test or Testing count; earlier ones are already handled.
-- **New work**: no branch and no PR exist for the key.
+- **New work**: no PR exists for the key. A branch may already hold earlier work; step 2 reuses it.
 - **Stop**: a point where the agent needs the user (see Stops).
 - **Notes folder**: `.scratch/<KEY>/` in the main checkout. It holds `progress.md`, any agent-only `spec.md`, `pr-body.md` and `evidence/`.
 - **Worktree**: the ticket's git worktree. Reuse the one `git worktree list` shows for branch `<KEY>`; create new ones at `.scratch/worktrees/<KEY>`.
@@ -33,19 +33,23 @@ Before every stop, update `progress.md` so a fresh agent could resume from it.
 
 ## Phases
 
-In direct mode the chat is the **orchestrator**: it keeps the stops, the grilling and the Jira and GitHub writes, and runs each heavy phase in a fresh subagent so its own context stays small. That replaces handing off to a new chat. In subagent mode, run every phase inline: `deliver-backlog` already gives the ticket its own context.
+In direct mode the chat is the **orchestrator**: it keeps the stops, the grilling and the Jira and GitHub writes, and runs each heavy phase in a fresh **phase subagent** so its own context stays small. That replaces handing off to a new chat. In subagent mode, run every phase inline: `deliver-backlog` already gives the ticket its own context.
 
-| Phase | Runner | Model |
+Only the orchestrator starts subagents. A subagent never starts one, in either mode: where a skill it follows uses subagents (such as `address-review`'s investigators and validator), it does that work itself, one item at a time.
+
+Direct mode runs each step as follows:
+
+| Step | Runner | Model |
 | --- | --- | --- |
-| Steps 1, 3 summary, 4, 10, 11, 14 | Orchestrator | chat model |
-| Steps 2 and 3 (investigate, triage) | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
-| Step 6 for a bug (diagnose, fix) | `generalPurpose` subagent | `claude-opus-5-5-high` |
-| Step 6 for other work, step 8 | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
-| Step 7 reviewers | as step 7 says | `claude-opus-5-5-high` |
-| Step 9 (browser check) | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
-| Steps 12 and 13 | `generalPurpose` subagent | `claude-sonnet-5-5-high` |
+| 1 Resume, 4 Grill, 5 Spec, 10 Findings stop, 11 Publish, 14 Ready for review | Orchestrator | chat model |
+| 2 Investigate, 3 Triage | Phase subagent; the orchestrator shows the triage summary | `claude-sonnet-5-5-high` |
+| 6 Implement, for a bug | Phase subagent | `claude-opus-5-5-high` |
+| 6 Implement, for other work | Phase subagent | `claude-sonnet-5-5-high` |
+| 7 Code review: Standards and Spec reviewers | Subagents the orchestrator starts | `claude-opus-5-5-high` |
+| 7 Code review: fixes | Phase subagent | `claude-sonnet-5-5-high` |
+| 8 Testing notes, 9 Browser check, 12 CI, 13 Copilot | Phase subagent | `claude-sonnet-5-5-high` |
 
-Pass the model explicitly on every Task call. Brief each phase subagent with: the key, the main checkout and worktree paths, `Read ~/.agents/skills/deliver-ticket/SKILL.md and run step <N> for <KEY>; progress.md and the spec hold the state`, any decisions or user answers since the last phase, and `Return: under 300 words: what changed, results, open questions`. A subagent that needs the user ends with a stop line as in subagent mode; relay it, then `resume` that subagent with the answer. Each phase is done when its step's done-condition holds and `progress.md` records it; check the summary against `progress.md` before moving on.
+Phase subagents are `generalPurpose`. Pass the model explicitly on every Task call. Brief each phase subagent with: the key, the main checkout and worktree paths, `Read ~/.agents/skills/deliver-ticket/SKILL.md and run step <N> for <KEY>; progress.md and the spec hold the state`, any decisions or user answers since the last phase, and `Return: under 300 words: what changed, results, open questions`. A subagent that needs the user ends with a stop line as in subagent mode; relay it, then `resume` that subagent with the answer. Each phase is done when its step's done-condition holds and `progress.md` records it; check the summary against `progress.md` before moving on.
 
 ## Progress file
 
@@ -127,7 +131,7 @@ Answer each, with evidence:
 1. **Clear?** Every acceptance criterion is unambiguous and testable in the app.
 2. **Contradictions?** Between parts of the ticket, the ticket and existing code, or the ticket and repo docs (`AGENTS.md`, ADRs, glossary, specs).
 3. **Progress?** What exists on the branch and PR, measured against each acceptance criterion.
-4. **Unaddressed human comments?** List each with its link. Bot threads are handled later.
+4. **Unaddressed human comments?** List each with its link. Bot threads, including any left from an earlier round, are handled in step 13.
 5. **Kind**: new or returned. For returned, list each QA problem with its comment link; `listJiraIssueChangelogs` shows when the ticket last entered Ready For Test or Testing. A QA problem that cannot be reproduced from its comment, or that points at information elsewhere (e.g. a Google Chat message), is missing information.
 6. **Grill?** Yes when any open decision, contradiction, missing information or ambiguity remains.
 
@@ -160,7 +164,7 @@ Done when `progress.md` names the spec source.
 ### 6. Implement
 
 1. **Sync.** When `origin/staging` has moved since step 2, merge it again and check dependencies.
-2. **Build the change** against the spec. Bugs: `diagnosing-bugs` to a root cause first, then a test-first fix with `tdd`. A diagnosis that needs a product decision goes back to step 4. Returned tickets: fix each QA problem, diagnosing it like a bug, and handle unaddressed human comments with `address-review` steps 3 to 6 only, treating the worktree as the user's checkout. Its summary and needs-you items go to the findings stop instead of its steps 7 and 8; accepted needs-you fixes are made after the findings answer, as its step 8 describes. Its step 9 runs in step 11.
+2. **Build the change** against the spec. Bugs: `diagnosing-bugs` to a root cause first, then a test-first fix with `tdd`. A diagnosis that needs a product decision goes back to step 4. Returned tickets: fix each QA problem, diagnosing it like a bug, and handle unaddressed human comments with `address-review` steps 3 to 6 only, in the worktree, skipping comments whose `origin` is `bot`: step 13 handles those. Its summary and needs-you items go to the findings stop instead of its steps 7 and 8; accepted needs-you fixes are made after the findings answer, as its step 8 describes. Its step 9 runs in step 11.
 3. **Commit** locally as `<KEY>: <summary>`, hooks running.
 4. **Checks**, one-shot: `yarn lint`, `yarn typecheck`, then each changed test file and React Doctor, run as `AGENTS.md` specifies. A missing module or version mismatch means out-of-date dependencies (see Dependencies).
 
@@ -168,7 +172,7 @@ Done when every acceptance criterion and QA problem has code, and every check pa
 
 ### 7. Code review
 
-Run `code-review` with fixed point `origin/staging` and the spec from step 5 (or the Jira ticket), its subagents on `claude-opus-5-5-high`. Fix every hard standards violation and every spec finding, commit, re-run checks, and review again, up to 3 rounds. Judgement calls (smells) are listed at the findings stop, not fixed.
+Run `code-review` in the worktree with fixed point `origin/staging` and the spec from step 5 (or the Jira ticket). In direct mode the orchestrator runs it, starting its two reviewers on `claude-opus-5-5-high`, and gives every hard standards violation and every spec finding to a fix subagent. In subagent mode, run both reviews yourself, Standards then Spec, and fix the findings. Fixes are committed and checked as in step 6, then reviewed again, up to 3 rounds. Judgement calls (smells) are listed at the findings stop, not fixed.
 
 Done when a round reports no hard violations or spec findings, or 3 rounds are spent; record the count.
 
@@ -224,13 +228,13 @@ Done when the PR is a draft at the local head.
 
 ### 12. CI
 
-Wait for the checks on the head commit (`gh pr checks <n>`, polling each minute). On failure, read the failed logs (`gh run view <id> --log-failed`) through a `composer-2.5` subagent that returns the root cause in under 200 words, fix, run checks, commit and push. After 3 failed attempts, stop as `blocked`.
+Wait for the checks on the head commit (`gh pr checks <n>`, polling each minute). On failure, read the failed logs (`gh run view <id> --log-failed`) for the root cause, fix, run checks, commit and push. After 3 failed attempts, stop as `blocked`.
 
 Done when every check passes; then `gh pr ready <n>`, which triggers Copilot.
 
 ### 13. Copilot
 
-Run `address-review <PR url> --loop`. The findings approval counts as its "push" for auto-handled bot items. After each push, confirm CI passes as in step 12. Repeat until Copilot reviews the head commit with no new comments.
+Run `address-review <PR url> --loop`. The findings approval counts as its "push" for auto-handled bot items, and its step 7 summary goes into your report instead of waiting for the user. After each push, confirm CI passes as in step 12. Repeat until Copilot reviews the head commit with no new comments.
 
 Stop as `blocked` when a human comment appears, a fix grows past about 3 files or 50 lines, address-review raises a needs-you item, or 5 Copilot rounds are spent.
 
