@@ -198,7 +198,7 @@ Done when every criterion and test has a recorded result and the lock is release
 
 ### 10. Findings stop
 
-Draft `.scratch/<KEY>/pr-body.md` with the `pr` skill and the repo's PR template; its Evidence section summarises `validation.md` in text. Embed the screenshots behind any unmet criterion in the stop. Embed the screenshots behind any unmet criterion in the stop.
+Draft `.scratch/<KEY>/pr-body.md` with the `pr` skill and the repo's PR template; its Evidence section summarises `validation.md` in text. Embed the screenshots behind any unmet criterion in the stop.
 
 Present a `findings` stop that leads with what the user must decide, in this order, omitting anything green or expected:
 
@@ -217,7 +217,7 @@ Done when the user approves. Changes they ask for go back to the step that owns 
 
 1. Post any approved testing notes with `create-testing-notes` step 6. The findings approval settles its replace-or-append question (rewritten notes replace), and its check of how the field looks in Jira moves to the step 14 stop.
 2. New work: `git push -u origin <KEY>`, then `gh pr create --draft --base staging --title "<KEY>: <summary>" --body-file .scratch/<KEY>/pr-body.md`.
-   Returned ticket: `gh pr ready <n> --undo`, update the body with `gh pr edit <n> --body-file`, then `git push origin <KEY>`.
+   Returned ticket: `gh pr ready <n> --undo`, then remove whichever of the `deploy-qa` and `deployed-qa` labels `gh pr view <n> --json labels` shows, with `gh pr edit <n> --remove-label <label>`; left on, they deploy the PR again. Update the body with `gh pr edit <n> --body-file`, then `git push origin <KEY>`.
 3. Post replies to human comments with `address-review` step 9's `R post`. Never resolve a human thread.
 
 Done when the PR is a draft at the local head.
