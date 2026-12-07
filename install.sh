@@ -95,6 +95,9 @@ for skill_dir in "$DOTFILES_DIR"/agents/skills/*/; do
     [ -d "$skill_dir" ] || continue
     safe_symlink "${skill_dir%/}" "$HOME/.agents/skills/$(basename "$skill_dir")"
 done
+
+safe_symlink "$DOTFILES_DIR/agents/agent-bus/src/cli.ts" "$HOME/.local/bin/agent-bus"
+safe_symlink "$DOTFILES_DIR/scripts/gh" "$HOME/.local/bin/gh"
 echo "Symlink configuration up to date."
 echo ""
 

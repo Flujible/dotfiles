@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Runs gh as the GitHub account matching the current directory, mirroring the
+# includeIf rules in ~/.dotfiles/gitconfig. Personal paths are matched first.
+# Outside these folders, or when GH_TOKEN is already set, gh uses its normally
+# active account. Linked to ~/.local/bin/gh so scripts and agents get it too.
+set -euo pipefail
+
+real_gh=""
+IFS=: read -ra path_dirs <<< "$PATH"
+for dir in "${path_dirs[@]}"; do
+    if [[ -x "$dir/gh" && ! "$dir/gh" -ef "$0" ]]; then
+        real_gh="$dir/gh"
+        break
+    fi
+done
+if [[ -z $real_gh ]]; then
+    echo "gh wrapper: no gh binary on PATH besides $0" >&2
+    exit 127
+fi
+
+user=""
+if [[ -z ${GH_TOKEN:-} ]]; then
+    case "$PWD/" in
+        "$HOME"/Develop/personal/*|"$HOME"/.dotfiles/*|"$HOME"/.local/share/chezmoi/*) user="Flujible" ;;
+        "$HOME"/Develop/*) user="GPB-Telana" ;;
+    esac
+fi
+
+if [[ -n $user ]]; then
+    GH_TOKEN=$("$real_gh" auth token --user "$user") exec "$real_gh" "$@"
+fi
+exec "$real_gh" "$@"
