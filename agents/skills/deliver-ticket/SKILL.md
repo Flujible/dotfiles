@@ -182,21 +182,15 @@ Follow `create-testing-notes` steps 1 to 4 from the worktree, passing `<KEY>`. I
 
 Returned ticket: compare the existing Testing Notes field with the change, and rewrite only notes the change has made wrong. Notes that still hold need no approval.
 
-Done when the draft notes are written to `progress.md` or the existing notes are confirmed correct.
+Every count, date and record a test names comes from a live query over exactly that test's devices, site and date range. Record each query and its result under the draft in `progress.md`.
+
+Done when the draft notes are written to `progress.md`, with a recorded query behind every piece of test data, or the existing notes are confirmed correct.
 
 ### 9. Browser check
 
-1. Take the browser lock: `mkdir .scratch/browser.lock` in the main checkout succeeds. When it exists, wait and retry each minute; one ticket uses the browser at a time.
-2. Serve the worktree over HTTP in the background. The backend's CORS (`functions/cors_options.js`) accepts the app only from `localhost:3000` or `localhost:5000`, so the app needs port 3000. Check each port first with `lsof -nP -iTCP:<port> -sTCP:LISTEN`:
-   - Backend, port 5001: reuse a listening backend when `git diff --quiet origin/staging -- functions` passes. Otherwise run `yarn serve` in the worktree's `functions/`, asking the user to stop whatever holds 5001.
-   - App, port 3000: when taken, ask the user to stop that process. Then run `HTTPS=false BROWSER=none yarn start` from the worktree.
+Run `validate-in-browser` with the worktree as the checkout and `<KEY>` as the ticket. A login it reports as blocked is a `blocked` stop.
 
-   Wait until both respond.
-3. Log in with `local-browser-login`, using `--base-url http://localhost:3000`, and use the `cursor-ide-browser` tools from there. Log in again whenever the login page appears; when login still fails after its troubleshooting, stop as `blocked`.
-4. Walk every acceptance criterion, every testing-notes test, and every QA problem's reproduction steps. For each, record met or not met, the steps, and a screenshot saved to `.scratch/<KEY>/evidence/`, in `.scratch/<KEY>/evidence/validation.md`.
-5. Stop the servers you started and `rmdir .scratch/browser.lock`. When the user stopped a process for you, tell them its port is free again.
-
-An unmet criterion goes back to step 6 when the fix is clear; otherwise it goes to the findings stop.
+An unmet criterion goes back to step 6 when the fix is clear; otherwise it goes to the findings stop. A flagged testing-notes test goes back to step 8.
 
 Done when every criterion and test has a recorded result and the lock is released.
 
@@ -219,7 +213,7 @@ Done when the user approves. Changes they ask for go back to the step that owns 
 
 ### 11. Publish
 
-1. Post any approved testing notes with `create-testing-notes` step 6. The findings approval settles its replace-or-append question (rewritten notes replace), and its check of how the field looks in Jira moves to the step 14 stop.
+1. Post any approved testing notes with `create-testing-notes` step 6, once `validation.md` records a result for every test in them. The findings approval settles its replace-or-append question (rewritten notes replace), and its check of how the field looks in Jira moves to the step 14 stop. When step 9 was skipped, hold the notes until a browser check has run, and post them at the step 14 stop; correct any test it contradicts first.
 2. New work: `git push -u origin <KEY>`, then `gh pr create --draft --base staging --title "<KEY>: <summary>" --body-file .scratch/<KEY>/pr-body.md`.
    Returned ticket: `gh pr ready <n> --undo`, then remove whichever of the `deploy-qa` and `deployed-qa` labels `gh pr view <n> --json labels` shows, with `gh pr edit <n> --remove-label <label>`; left on, they deploy the PR again. Update the body with `gh pr edit <n> --body-file`, then `git push origin <KEY>`.
 3. Post replies to human comments with `address-review` step 9's `R post`. Never resolve a human thread.
