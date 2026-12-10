@@ -172,9 +172,11 @@ Done when every acceptance criterion and QA problem has code, and every check pa
 
 ### 7. Code review
 
-Run `code-review` in the worktree with fixed point `origin/staging` and the spec from step 5 (or the Jira ticket). In direct mode the orchestrator runs it, starting its two reviewers on `claude-opus-5-5-high`, and gives every hard standards violation and every spec finding to a fix subagent. In subagent mode, run both reviews yourself, Standards then Spec, and fix the findings. Fixes are committed and checked as in step 6, then reviewed again, up to 3 rounds. Judgement calls (smells) are listed at the findings stop, not fixed.
+Run `code-review` in the worktree with fixed point `origin/staging` and the spec from step 5 (or the Jira ticket). In direct mode the orchestrator runs it, starting its two reviewers on `claude-opus-5-5-high`, and gives every hard standards violation, every spec finding and every clear-cut smell to a fix subagent. In subagent mode, run both reviews yourself, Standards then Spec, and fix the findings. Fixes are committed and checked as in step 6, then reviewed again, up to 3 rounds.
 
-Done when a round reports no hard violations or spec findings, or 3 rounds are spent; record the count.
+A smell is **clear-cut** when it sits in code the branch adds and its fix has one obvious shape inside the ticket's files: duplicated logic becomes one implementation, a misleading name gets an honest one, a hand-rolled helper uses the existing one. Fix it without asking. A smell is a **trade-off** when reasonable fixes differ, or the fix reaches beyond the ticket's files or changes shared code. Take each trade-off to the findings stop with a proposed fix and the alternatives.
+
+Done when a round reports no hard violations, spec findings or clear-cut smells, or 3 rounds are spent; record the count.
 
 ### 8. Testing notes
 
@@ -202,7 +204,7 @@ Present a `findings` stop that leads with what the user must decide, in this ord
 
 1. Unmet acceptance criteria and unfixed QA problems, with evidence.
 2. Needs-you human comments, each with the planned change and draft reply.
-3. Judgement calls from code review.
+3. Trade-offs from code review, each with its proposed fix and the alternatives.
 4. Assumptions adopted without asking.
 5. Checks failing on pre-existing errors.
 6. The testing notes draft, in a fenced `text` block, when new or rewritten, saying whether it replaces existing notes.
