@@ -230,11 +230,14 @@ Done when every check passes.
 
 ### 13. Copilot
 
-Run `address-review <PR url> --loop`. The findings approval counts as its "push" for auto-handled bot items, and its step 7 summary goes into your report instead of waiting for the user. After each push, confirm CI passes as in step 12. Repeat until Copilot reviews the head commit with no new comments.
+Run `address-review <PR url> --loop`. The findings approval counts as its "push" for auto-handled bot items, and its step 7 summary goes into your report instead of waiting for the user. After each push, confirm CI passes as in step 12. Repeat until a done-condition below holds.
 
 Stop as `blocked` when a human comment appears, a fix grows past about 3 files or 50 lines, address-review raises a needs-you item, or 5 Copilot rounds are spent.
 
-Done when Copilot's latest review is on the head commit and left no new comments, and CI passes.
+Done when CI passes on the head commit and either:
+
+- Copilot's review of the head commit shows "approval recommended", or
+- every Copilot comment thread on the PR is resolved, with no unresolved Copilot comments left.
 
 ### 14. Ready for review
 
