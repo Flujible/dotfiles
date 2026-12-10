@@ -237,7 +237,9 @@ Stop as `blocked` when a human comment appears, a fix grows past about 3 files o
 Done when CI passes on the head commit and either:
 
 - Copilot's review of the head commit shows "approval recommended", or
-- every Copilot comment thread on the PR is resolved, with no unresolved Copilot comments left.
+- every Copilot thread on the PR is resolved. A Copilot thread is one Copilot started that holds no human comment; only these count.
+
+Human comments never count toward this condition. Never resolve a thread that holds a human comment, even one Copilot started; leave it as it is.
 
 ### 14. Ready for review
 
