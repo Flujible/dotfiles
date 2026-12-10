@@ -47,7 +47,7 @@ Direct mode runs each step as follows:
 | 6 Implement, for other work | Phase subagent | `claude-sonnet-5-5-high` |
 | 7 Code review: Standards and Spec reviewers | Subagents the orchestrator starts | `claude-opus-5-5-high` |
 | 7 Code review: fixes | Phase subagent | `claude-sonnet-5-5-high` |
-| 8 Testing notes, 9 Browser check, 12 CI, 13 Copilot | Phase subagent | `claude-sonnet-5-5-high` |
+| 8 Testing notes, 9 Browser check, 12 CI, 13 Bot comments | Phase subagent | `claude-sonnet-5-5-high` |
 
 Phase subagents are `generalPurpose`. Pass the model explicitly on every Task call. Brief each phase subagent with: the key, the main checkout and worktree paths, `Read ~/.agents/skills/deliver-ticket/SKILL.md and run step <N> for <KEY>; progress.md and the spec hold the state`, any decisions or user answers since the last phase, and `Return: under 300 words: what changed, results, open questions`. A subagent that needs the user ends with a stop line as in subagent mode; relay it, then `resume` that subagent with the answer. Each phase is done when its step's done-condition holds and `progress.md` records it; check the summary against `progress.md` before moving on.
 
@@ -61,7 +61,7 @@ Kind: new | returned
 Phase: <step name below>
 Waiting on: <user: stop kind | nothing>
 Worktree: <path> · PR: <url or none> · Spec: <path or Jira>
-Counters: review rounds N/3 · CI attempts N/3 · Copilot rounds N/5
+Counters: review rounds N/3 · CI attempts N/3
 
 ## Decisions
 - <decision> (<grilling round or source>)
@@ -216,25 +216,25 @@ Done when the user approves. Changes they ask for go back to the step that owns 
 ### 11. Publish
 
 1. Post any approved testing notes with `create-testing-notes` step 6, once `validation.md` records a result for every test in them. The findings approval settles its replace-or-append question (rewritten notes replace), and its check of how the field looks in Jira moves to the step 14 stop. When step 9 was skipped, hold the notes until a browser check has run, and post them at the step 14 stop; correct any test it contradicts first.
-2. New work: `git push -u origin <KEY>`, then `gh pr create --draft --base staging --title "<KEY>: <summary>" --body-file .scratch/<KEY>/pr-body.md`.
-   Returned ticket: `gh pr ready <n> --undo`, then remove whichever of the `deploy-qa` and `deployed-qa` labels `gh pr view <n> --json labels` shows, with `gh pr edit <n> --remove-label <label>`; left on, they deploy the PR again. Update the body with `gh pr edit <n> --body-file`, then `git push origin <KEY>`.
+2. New work: `git push -u origin <KEY>`, then `gh pr create --base staging --title "<KEY>: <summary>" --body-file .scratch/<KEY>/pr-body.md`.
+   Returned ticket: remove whichever of the `deploy-qa` and `deployed-qa` labels `gh pr view <n> --json labels,isDraft` shows, with `gh pr edit <n> --remove-label <label>`; left on, they deploy the PR again. Update the body with `gh pr edit <n> --body-file`, then `git push origin <KEY>`. When the PR is a draft, `gh pr ready <n>`.
 3. Post replies to human comments with `address-review` step 9's `R post`. Never resolve a human thread.
 
-Done when the PR is a draft at the local head.
+Done when the PR is open, not a draft, at the local head.
 
 ### 12. CI
 
 Wait for the checks on the head commit (`gh pr checks <n>`, polling each minute). On failure, read the failed logs (`gh run view <id> --log-failed`) for the root cause, fix, run checks, commit and push. After 3 failed attempts, stop as `blocked`.
 
-Done when every check passes; then `gh pr ready <n>`, which triggers Copilot.
+Done when every check passes.
 
-### 13. Copilot
+### 13. Bot comments
 
-Run `address-review <PR url> --loop`. The findings approval counts as its "push" for auto-handled bot items, and its step 7 summary goes into your report instead of waiting for the user. After each push, confirm CI passes as in step 12. Repeat until Copilot reviews the head commit with no new comments.
+Run `address-review <PR url>` once, without `--loop`, on the bot comments already on the PR; do not wait for a Copilot review. The findings approval counts as its "push" for auto-handled bot items, and its step 7 summary goes into your report instead of waiting for the user. After a push, confirm CI passes as in step 12.
 
-Stop as `blocked` when a human comment appears, a fix grows past about 3 files or 50 lines, address-review raises a needs-you item, or 5 Copilot rounds are spent.
+Stop as `blocked` when a human comment appears, a fix grows past about 3 files or 50 lines, or address-review raises a needs-you item.
 
-Done when Copilot's latest review is on the head commit and left no new comments, and CI passes.
+Done when every bot comment on the PR is handled and CI passes on the head commit.
 
 ### 14. Ready for review
 
