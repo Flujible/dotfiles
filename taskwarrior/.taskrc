@@ -45,17 +45,26 @@ report._reviewed.filter=( reviewed.none: or reviewed.before:now-6days ) and ( +P
 
 verbose=blank,footnote,label,new-id,new-uuid,affected,edit,special,project,sync,override,unwait,context
 
-urgency.blocking.coefficient=1
-urgency.blocked.coefficient=-0.1
+urgency.blocking.coefficient=8
+urgency.blocked.coefficient=-3.0
 urgency.annotations.coefficient=0
 
 # Prevent all tags from increasing urgency (default is 1.0 per tag)
 urgency.tags.coefficient=0
 
+# RFR = out of my hands, awaiting review; sink below normal work
+urgency.user.tag.RFR.coefficient=-3.0
+# Manually tagged external blockers sink like dependency-blocked tasks
+urgency.user.tag.blocked.coefficient=-3.0
+
 # Lower urgency for non deliverable projects
 urgency.uda.project.Training.coefficient=-1.0
 urgency.uda.project.Personal.coefficient=-1.0
 urgency.uda.project.TeamStuff.coefficient=-1.0
+urgency.uda.project.Misc.coefficient=-1.0
+
+# Overdue/due.today beat blocked grey; blocked/blocking beat plain due colouring.
+rule.precedence.color=deleted,completed,active,overdue,due.today,keyword.,tag.,project.,scheduled,blocked,blocking,due,recurring,tagged,uda.
 
 context.TeamStuff.read=project:TeamStuff
 context.TeamStuff.write=project:TeamStuff

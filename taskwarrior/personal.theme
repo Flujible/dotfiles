@@ -1,6 +1,7 @@
 # Personal taskwarrior theme.
 #   Foreground = time pressure (overdue / today / soon / future).
 #   Background = importance     (H / M / L priority).
+#   Grey foreground = blocked; underline = blocking.
 # Loaded from ~/.dotfiles/taskwarrior/.taskrc via `include`.
 
 # Calendar-day window for the "due soon" colour rule.
@@ -23,8 +24,13 @@ color.uda.priority.M=gray11
 color.uda.priority.L=gray11 on color236
 
 # --- Tags -----------------------------------------------------------------
-color.tag.blocked=color13
+color.tag.blocked=color244
 color.tag.WAITING=color13
+
+# --- Blocking ---
+# grey text = blocked (dependency or manual `blocked` tag); underline = blocks another task; no background colours, since background means importance).
+color.blocked=color244
+color.blocking=underline
 
 # --- State ----------------------------------------------------------------
 color.active=rgb000 on rgb420
