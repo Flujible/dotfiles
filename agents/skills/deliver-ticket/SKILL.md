@@ -29,7 +29,7 @@ Jira site cloudId: `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. `gh` and `git fetch`/
 
 **Subagent mode**: end your turn with the stop as your final message, first line `STOP <KEY> <kind>`, where kind is `grill`, `spec-seams`, `mismatch`, `install`, `findings`, `blocked` or `ready-for-review`. Any other point where a step says "ask" is a `blocked` stop. The orchestrator relays it verbatim and resumes you with the user's answer. Write every stop so it reads cold: the user has not seen your work.
 
-Before every stop, update `progress.md` so a fresh agent could resume from it.
+Before every stop, update `progress.md` so a fresh agent could resume from it, and raise a human todo (see Taskwarrior).
 
 ## Phases
 
@@ -62,6 +62,7 @@ Phase: <step name below>
 Waiting on: <user: stop kind | nothing>
 Worktree: <path> · PR: <url or none> · Spec: <path or Jira>
 Counters: review rounds N/3 · CI attempts N/3 · Copilot rounds N/5
+Tasks: ticket <uuid> · human todo <uuid or none>
 
 ## Decisions
 - <decision> (<grilling round or source>)
@@ -72,6 +73,24 @@ Counters: review rounds N/3 · CI attempts N/3 · Copilot rounds N/5
 ## Log
 - <date>: <one line per phase completed>
 ```
+
+## Taskwarrior
+
+The user watches delivery in taskwarrior-tui. Run `task` as the `taskwarrior` skill (`~/.agents/skills/taskwarrior/SKILL.md`) describes. The orchestrator makes these writes in direct mode; the ticket agent makes them in subagent mode. Parallel agents share one database: retry a write that fails on a locked database.
+
+**Ticket task**: the pending task for `<KEY>` (`task /<KEY>/ -human status:pending export`), usually `<KEY> - <title>`. Reuse the user's own when it exists. Otherwise create it in step 2, in the project the ticket's fix version maps to, with the Jira priority mapped: Highest or High to H, Medium to M, Low or Lowest to L. When the fix version maps to no project, create it in MC, ask which project at the next stop, then move the ticket task and its todos.
+
+- Start it when work begins or resumes. Stop it before every stop, and when the run ends or fails.
+- Annotate it, dated, at each milestone: triage (kind and one-line summary), PR raised (link), CI green, Copilot done, Ready for review.
+- When Jira shows Ready for review, tag it `+RFR`.
+
+**Human todo**: one per stop, so every action waiting on the user shows in the list.
+
+- `task add project:<ticket task's project> priority:<ticket task's priority> +human -- "<KEY> - <action>"`. The action says what the user must do: `Answer grilling questions`, `Approve PR`, `Confirm move to Ready for review`. Keep the default due date.
+- Annotate where to act: the chat (`<KEY> <short title>` in direct mode, the `deliver-backlog` chat in subagent mode) and any PR or ticket link.
+- Make the ticket task depend on it: `task <ticket uuid> modify depends:<todo uuid>`.
+- Mark it done when the stop resolves: on the user's answer, or for `grill` at the end of step 4. A follow-up question on the same stop annotates the open todo instead. Then start the ticket task again.
+- `install` stops in subagent mode get no todo: the orchestrator handles them.
 
 ## Dependencies
 
@@ -99,13 +118,13 @@ Run the check again after the install.
 
 ### 1. Resume
 
-Read `progress.md` if it exists and jump to its phase, after checking it against git, the PR and Jira; trust the live state where they differ. In direct mode, rename the chat to `<KEY> <short title>`.
+Read `progress.md` if it exists and jump to its phase, after checking it against git, the PR, Jira and Taskwarrior; trust the live state where they differ. In direct mode, rename the chat to `<KEY> <short title>`.
 
 Done when you know the phase to start from.
 
 ### 2. Investigate
 
-- Jira: `getJiraIssue` (description, acceptance criteria, status, assignee, parent, links, `customfield_10700` testing notes) and `listJiraIssueComments`.
+- Jira: `getJiraIssue` (description, acceptance criteria, status, assignee, priority, fix versions, parent, links, `customfield_10700` testing notes) and `listJiraIssueComments`.
 - Git: `git fetch origin`, `git branch -a --list '*<KEY>*'`, `git worktree list`, `git log origin/staging..origin/<KEY>`.
 - PR: `gh pr list --head <KEY> --state all --json number,url,state,isDraft,baseRefName`. When one exists: `gh pr view <n> --json body,reviews,reviewDecision,statusCheckRollup,files`, `gh pr diff <n>`, and the review threads:
 
@@ -122,7 +141,7 @@ Then set up the worktree, where every later step works, including grilling's glo
 2. Merge `origin/staging` into `<KEY>`; never rebase. Resolve trivial conflicts; stop as `blocked` on anything else.
 3. Check dependencies (see Dependencies).
 
-Done when every source is read or recorded as unreachable, and the worktree is on `<KEY>` with `origin/staging` merged and dependencies in sync.
+Done when every source is read or recorded as unreachable, the worktree is on `<KEY>` with `origin/staging` merged and dependencies in sync, and the ticket task is started.
 
 ### 3. Triage
 
@@ -247,7 +266,7 @@ Find any human who reviewed the PR before (from `reviews` and human comments). P
 
 On yes: `listJiraIssueTransitions`, then `transitionJiraIssue` with the transition whose target status is Ready for review. When there is a prior reviewer, find their Jira account by display name and assign the ticket to them; with no single match, ask. Set `Phase: done`.
 
-Done when Jira shows Ready for review, with the reviewer assigned when there was one.
+Done when Jira shows Ready for review, with the reviewer assigned when there was one, and the ticket task is tagged `+RFR` and stopped.
 
 ## Limits
 

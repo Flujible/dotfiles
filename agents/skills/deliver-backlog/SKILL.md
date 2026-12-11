@@ -32,7 +32,7 @@ Atlassian MCP (`plugin-atlassian-atlassian`), cloudId `a4c55391-076d-4e46-9ccf-b
 resolution = Unresolved AND status in ("Backlog", "Developing") AND (assignee = currentUser() OR "Developer" = currentUser()) ORDER BY status, updated DESC
 ```
 
-Fetch `summary`, `status`, `assignee`, `description`, `parent`, `issuelinks` and `comment`, with `view: "evidence"`.
+Fetch `summary`, `status`, `assignee`, `priority`, `fixVersions`, `description`, `parent`, `issuelinks` and `comment`, with `view: "evidence"`.
 
 PRs and local state (`gh` needs `full_network`): `gh search prs --author=@me --state=open --json repository,number,title,isDraft,url`, matched to backlog tickets by key, ignoring the rest; `git worktree list`; `.scratch/<KEY>/progress.md` files from earlier runs.
 
@@ -59,6 +59,11 @@ Done when the user confirms the run.
 ### 4. Start delivery
 
 Before starting, check `.scratch/` is git-ignored, and fix the main checkout's dependencies as `deliver-ticket`'s Dependencies section describes, so no ticket starts on a stale install. With no worktree yet, run its check script on the main checkout itself.
+
+Put the other buckets in Taskwarrior, finding or creating each ticket task as `deliver-ticket`'s Taskwarrior section describes:
+
+- Needs the user: tag the ticket task `+human` and annotate the action and the person involved.
+- Parked: tag the ticket task `+blocked` and annotate what would unpark it.
 
 **One startable ticket**: run `deliver-ticket` in direct mode in this chat. Read its SKILL.md and follow it; skip step 5.
 

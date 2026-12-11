@@ -79,6 +79,7 @@ Use `done` when the work happened and `delete` when the task should never have e
 - `+RFR`: ready for review, out of the user's hands. Sinks the task.
 - `+blocked`: an external blocker. Annotate what it waits on. When the blocker is another task, use `depends:` instead, which also lifts the blocking task.
 - `+next`: pins a task to the top.
+- `+human`: an action an agent is waiting on the user for, raised by `deliver-ticket` and `deliver-backlog`. The user picks the order.
 
 Other tags carry no urgency.
 
