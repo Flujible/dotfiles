@@ -1,11 +1,15 @@
 ---
 name: taskwarrior
-description: Manages the user's Taskwarrior (`task`) list - create, read, update, annotate, complete and delete tasks, rank them by urgency, and map them to projects and Jira ACD tickets. Use when the user mentions tasks, todos, follow-ups, what to work on next, or Taskwarrior.
+description: Manages the user's Taskwarrior (`task`) list - create, read, update, annotate, complete and delete tasks, rank them by urgency, and map them to projects and Jira ACD tickets. Taskwarrior is also the user's issue tracker in every repo. Use when the user mentions tasks, todos, follow-ups, what to work on next, or Taskwarrior, and whenever a skill publishes to, fetches from or triages the issue tracker.
 ---
 
 # Taskwarrior
 
 The user tracks work that Jira doesn't hold in Taskwarrior: communications, follow-ups, PR reviews and the specific steps on a ticket. Config: `~/.taskrc` (links to `~/.dotfiles/taskwarrior/.taskrc`). Docs: https://taskwarrior.org/docs/.
+
+## Issue tracker
+
+Taskwarrior is the user's issue tracker in every repo, overriding the repo's `docs/agents/issue-tracker.md`. When a skill publishes to, fetches from or triages the issue tracker, follow [ISSUE-TRACKER.md](ISSUE-TRACKER.md).
 
 ## Running `task`
 
@@ -80,6 +84,7 @@ Use `done` when the work happened and `delete` when the task should never have e
 - `+blocked`: an external blocker. Annotate what it waits on. When the blocker is another task, use `depends:` instead, which also lifts the blocking task.
 - `+next`: pins a task to the top.
 - `+human`: an action an agent is waiting on the user for, raised by `deliver-ticket` and `deliver-backlog`. The user picks the order.
+- `+issue`, `+map`: issue-tracker items (see ISSUE-TRACKER.md).
 
 Other tags carry no urgency.
 

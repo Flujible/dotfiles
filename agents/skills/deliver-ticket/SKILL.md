@@ -18,7 +18,7 @@ The user writes no code and controls the flow: which PRs are raised, and when, a
 - **QA problem**: a problem reported in a Jira comment when manual QA fails. Comments made since the ticket last entered Ready For Test or Testing count; earlier ones are already handled.
 - **New work**: no PR exists for the key. A branch may already hold earlier work; step 2 reuses it.
 - **Stop**: a point where the agent needs the user (see Stops).
-- **Notes folder**: `.scratch/<KEY>/` in the main checkout. It holds `progress.md`, any agent-only `spec.md`, `pr-body.md` and `evidence/`.
+- **Notes folder**: `.scratch/<KEY>/` in the main checkout. It holds any agent-only `spec.md`, `pr-body.md`, `testing-notes.md` and `evidence/`.
 - **Worktree**: the ticket's git worktree. Reuse the one `git worktree list` shows for branch `<KEY>`; create new ones at `.scratch/worktrees/<KEY>`.
 
 Jira site cloudId: `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. `gh` and `git fetch`/`push` need `full_network`.
@@ -29,7 +29,7 @@ Jira site cloudId: `a4c55391-076d-4e46-9ccf-b60fc199bf9c`. `gh` and `git fetch`/
 
 **Subagent mode**: end your turn with the stop as your final message, first line `STOP <KEY> <kind>`, where kind is `grill`, `spec-seams`, `mismatch`, `install`, `findings`, `blocked` or `ready-for-review`. Any other point where a step says "ask" is a `blocked` stop. The orchestrator relays it verbatim and resumes you with the user's answer. Write every stop so it reads cold: the user has not seen your work.
 
-Before every stop, update `progress.md` so a fresh agent could resume from it, and raise a human todo (see Taskwarrior).
+Before every stop, record the delivery state so a fresh agent could resume from it, and raise a human todo (see Taskwarrior).
 
 ## Phases
 
@@ -49,42 +49,38 @@ Direct mode runs each step as follows:
 | 7 Code review: fixes | Phase subagent | `claude-sonnet-5-5-high` |
 | 8 Testing notes, 9 Browser check, 12 CI, 13 Copilot | Phase subagent | `claude-sonnet-5-5-high` |
 
-Phase subagents are `generalPurpose`. Pass the model explicitly on every Task call. Brief each phase subagent with: the key, the main checkout and worktree paths, `Read ~/.agents/skills/deliver-ticket/SKILL.md and run step <N> for <KEY>; progress.md and the spec hold the state`, any decisions or user answers since the last phase, and `Return: under 300 words: what changed, results, open questions`. A subagent that needs the user ends with a stop line as in subagent mode; relay it, then `resume` that subagent with the answer. Each phase is done when its step's done-condition holds and `progress.md` records it; check the summary against `progress.md` before moving on.
-
-## Progress file
-
-`.scratch/<KEY>/progress.md`:
-
-```markdown
-# <KEY>: <title>
-Kind: new | returned
-Phase: <step name below>
-Waiting on: <user: stop kind | nothing>
-Worktree: <path> · PR: <url or none> · Spec: <path or Jira>
-Counters: review rounds N/3 · CI attempts N/3 · Copilot rounds N/5
-Tasks: ticket <uuid> · human todo <uuid or none>
-
-## Decisions
-- <decision> (<grilling round or source>)
-
-## Assumptions
-- <high-confidence recommendation adopted without asking, and why>
-
-## Log
-- <date>: <one line per phase completed>
-```
+Phase subagents are `generalPurpose`. Pass the model explicitly on every Task call. Brief each phase subagent with: the key, the main checkout and worktree paths, `Read ~/.agents/skills/deliver-ticket/SKILL.md and run step <N> for <KEY>; the ticket task in Taskwarrior and the spec hold the state`, any decisions or user answers since the last phase, and `Return: under 300 words: what changed, results, open questions`. A subagent that needs the user ends with a stop line as in subagent mode; relay it, then `resume` that subagent with the answer. Each phase is done when its step's done-condition holds and the delivery state records it; check the summary against the delivery state before moving on.
 
 ## Taskwarrior
 
-The user watches delivery in taskwarrior-tui. Run `task` as the `taskwarrior` skill (`~/.agents/skills/taskwarrior/SKILL.md`) describes. The orchestrator makes these writes in direct mode; the ticket agent makes them in subagent mode. Parallel agents share one database: retry a write that fails on a locked database.
+The user watches delivery in taskwarrior-tui, and the ticket task holds the delivery state. Run `task` as the `taskwarrior` skill (`~/.agents/skills/taskwarrior/SKILL.md`) describes; work split into issues goes to Taskwarrior as its `ISSUE-TRACKER.md` describes. Whoever runs a step records its state. The orchestrator in direct mode, or the ticket agent in subagent mode, starts and stops the ticket task and raises the human todos. Parallel agents share one database: retry a write that fails on a locked database.
 
-**Ticket task**: the pending task for `<KEY>` (`task /<KEY>/ -human status:pending export`), usually `<KEY> - <title>`. Reuse the user's own when it exists. Otherwise create it in step 2, in the project the ticket's fix version maps to, with the Jira priority mapped: Highest or High to H, Medium to M, Low or Lowest to L. When the fix version maps to no project, create it in MC, ask which project at the next stop, then move the ticket task and its todos.
+### Ticket task
+
+The pending task described `<KEY> - <title>`: `task 'description.startswith:<KEY> -' -human -issue status:pending export`. Reuse the user's own when it exists. Otherwise create it in step 2, in the project the ticket's fix version maps to, with the Jira priority mapped: Highest or High to H, Medium to M, Low or Lowest to L. When the fix version maps to no project, create it in MC, ask which project at the next stop, then move the ticket task and its todos.
 
 - Start it when work begins or resumes. Stop it before every stop, and when the run ends or fails.
-- Annotate it, dated, at each milestone: triage (kind and one-line summary), PR raised (link), CI green, Copilot done, Ready for review.
 - When Jira shows Ready for review, tag it `+RFR`.
 
-**Human todo**: one per stop, so every action waiting on the user shows in the list.
+### Delivery state
+
+Annotations on the ticket task, each prefixed with its key. For a single-valued key the latest annotation is current: `jq '[.[0].annotations[] | select(.description | startswith("Phase: "))] | last'`.
+
+| Key | Value |
+| --- | --- |
+| `Kind:` | `new` or `returned` |
+| `Phase:` | the step being entered, or `done`. One per step reached, so together they are the log |
+| `Worktree:`, `PR:`, `Spec:` | the worktree path; the PR URL or `none`; the spec path or `Jira` |
+| `Triage:` | the step 3 summary, one annotation per line |
+| `Decision:` | a settled decision and its source (grilling round or document) |
+| `Assumption:` | a high-confidence recommendation adopted without asking, and why |
+| `Counters:` | `review rounds N/3 · CI attempts N/3 · Copilot rounds N/5` |
+
+An earlier run's `.scratch/<KEY>/progress.md` carries over once: annotate its state, then remove the file so the ticket task is the only record.
+
+### Human todo
+
+One per stop, so every action waiting on the user shows in the list.
 
 - `task add project:<ticket task's project> priority:<ticket task's priority> +human -- "<KEY> - <action>"`. The action says what the user must do: `Answer grilling questions`, `Approve PR`, `Confirm move to Ready for review`. Keep the default due date.
 - Annotate where to act: the chat (`<KEY> <short title>` in direct mode, the `deliver-backlog` chat in subagent mode) and any PR or ticket link.
@@ -118,7 +114,7 @@ Run the check again after the install.
 
 ### 1. Resume
 
-Read `progress.md` if it exists and jump to its phase, after checking it against git, the PR, Jira and Taskwarrior; trust the live state where they differ. In direct mode, rename the chat to `<KEY> <short title>`.
+Read the ticket task's delivery state, when it has one, and jump to its phase, after checking it against git, the PR and Jira; trust the live state where they differ. In direct mode, rename the chat to `<KEY> <short title>`.
 
 Done when you know the phase to start from.
 
@@ -154,7 +150,7 @@ Answer each, with evidence:
 5. **Kind**: new or returned. For returned, list each QA problem with its comment link; `listJiraIssueChangelogs` shows when the ticket last entered Ready For Test or Testing. A QA problem that cannot be reproduced from its comment, or that points at information elsewhere (e.g. a Google Chat message), is missing information.
 6. **Grill?** Yes when any open decision, contradiction, missing information or ambiguity remains.
 
-Write the kind and a five-line summary to `progress.md`. In direct mode, show the summary.
+Record the kind and a five-line summary in the delivery state. In direct mode, show the summary.
 
 Done when all six have answers. When nothing needs grilling, go to step 5.
 
@@ -178,7 +174,7 @@ Pick one:
 
 For a returned ticket, update the existing spec where the feedback changes it.
 
-Done when `progress.md` names the spec source.
+Done when the delivery state names the spec source.
 
 ### 6. Implement
 
@@ -203,9 +199,9 @@ Follow `create-testing-notes` steps 1 to 4 from the worktree, passing `<KEY>`. I
 
 Returned ticket: compare the existing Testing Notes field with the change, and rewrite only notes the change has made wrong. Notes that still hold need no approval.
 
-Every count, date and record a test names comes from a live query over exactly that test's devices, site and date range. Record each query and its result under the draft in `progress.md`.
+Every count, date and record a test names comes from a live query over exactly that test's devices, site and date range. Write the draft to `.scratch/<KEY>/testing-notes.md`, with each query and its result under it.
 
-Done when the draft notes are written to `progress.md`, with a recorded query behind every piece of test data, or the existing notes are confirmed correct.
+Done when `testing-notes.md` holds the draft, with a recorded query behind every piece of test data, or the existing notes are confirmed correct.
 
 ### 9. Browser check
 
@@ -264,7 +260,7 @@ Human comments never count toward this condition. Never resolve a thread that ho
 
 Find any human who reviewed the PR before (from `reviews` and human comments). Present a `ready-for-review` stop: `Move <KEY> to Ready for review?`, with the PR link, the reviewer you would assign, and, when notes were posted, the ticket link asking the user to check the Testing Notes field renders correctly.
 
-On yes: `listJiraIssueTransitions`, then `transitionJiraIssue` with the transition whose target status is Ready for review. When there is a prior reviewer, find their Jira account by display name and assign the ticket to them; with no single match, ask. Set `Phase: done`.
+On yes: `listJiraIssueTransitions`, then `transitionJiraIssue` with the transition whose target status is Ready for review. When there is a prior reviewer, find their Jira account by display name and assign the ticket to them; with no single match, ask. Annotate `Phase: done`.
 
 Done when Jira shows Ready for review, with the reviewer assigned when there was one, and the ticket task is tagged `+RFR` and stopped.
 

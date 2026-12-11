@@ -34,7 +34,7 @@ resolution = Unresolved AND status in ("Backlog", "Developing") AND (assignee = 
 
 Fetch `summary`, `status`, `assignee`, `priority`, `fixVersions`, `description`, `parent`, `issuelinks` and `comment`, with `view: "evidence"`.
 
-PRs and local state (`gh` needs `full_network`): `gh search prs --author=@me --state=open --json repository,number,title,isDraft,url`, matched to backlog tickets by key, ignoring the rest; `git worktree list`; `.scratch/<KEY>/progress.md` files from earlier runs.
+PRs and local state (`gh` needs `full_network`): `gh search prs --author=@me --state=open --json repository,number,title,isDraft,url`, matched to backlog tickets by key, ignoring the rest; `git worktree list`; each ticket task's delivery state from earlier runs (see `deliver-ticket`'s Taskwarrior section).
 
 Done when every ticket in the run has its description and latest comments.
 
@@ -84,10 +84,10 @@ Done when every startable ticket is running.
 
 ### 5. Relay
 
-A subagent's final message is a stop when its first line is `STOP <KEY> <kind>`. Otherwise read its `progress.md`: `Phase: done` means finished; anything else is a failure (see below). Keep stops in a queue in arrival order and show the user one item at a time:
+A subagent's final message is a stop when its first line is `STOP <KEY> <kind>`. Otherwise read its ticket task's delivery state: a latest `Phase:` of `done` means finished; anything else is a failure (see below). Keep stops in a queue in arrival order and show the user one item at a time:
 
 1. The stop, verbatim.
-2. A board beneath it, rebuilt from every `progress.md`:
+2. A board beneath it, rebuilt from every ticket task's delivery state and open `+human` todos:
 
    ```markdown
    | Ticket | Phase | Waiting on |
@@ -98,12 +98,12 @@ Resume that ticket's subagent with the user's answer verbatim (Task `resume: <id
 Handle these stops yourself:
 
 - `install`: fix the main checkout as `deliver-ticket`'s Dependencies section describes, once for every subagent waiting on it, then resume them all.
-- `findings` answered with mechanical changes only (renames, types, constants, test tidy-ups, testing-notes wording): start a fresh `composer-2.5` subagent with the prompt above and the changes in its last bullet, instead of resuming; it takes over the ticket from `progress.md`.
+- `findings` answered with mechanical changes only (renames, types, constants, test tidy-ups, testing-notes wording): start a fresh `composer-2.5` subagent with the prompt above and the changes in its last bullet, instead of resuming; it takes over the ticket from its delivery state.
 
-Subagent ids last only for the chat that started them. When a subagent fails, runs out of usage or its id is lost, start a fresh one with the same prompt: `deliver-ticket` resumes from `progress.md`.
+Subagent ids last only for the chat that started them. When a subagent fails, runs out of usage or its id is lost, start a fresh one with the same prompt: `deliver-ticket` resumes from the delivery state.
 
-Done when every Deliver ticket is at `Phase: done` or the user stops the run. End with the board.
+Done when every Deliver ticket's latest `Phase:` is `done` or the user stops the run. End with the board.
 
 ## Resuming the run
 
-A re-run runs steps 1 to 3 as usual, so new and returned tickets join. In step 4 every ticket starts fresh, and `deliver-ticket` resumes from its `progress.md`.
+A re-run runs steps 1 to 3 as usual, so new and returned tickets join. In step 4 every ticket starts fresh, and `deliver-ticket` resumes from its delivery state.
