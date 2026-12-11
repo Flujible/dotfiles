@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Reply to Paul
 
-Paul Charles tests the user's tickets. The user has a browser tab open on their Google Chat conversation with him. Replies go out as the user: written in the user's voice, sent directly, with no mention of agents.
+Paul Charles tests the user's tickets. The user has a browser tab open on their Google Chat conversation with him. Replies go out from the user's account, sent directly, and every message starts with `🤖 ` so Paul knows an agent wrote it.
 
 ## 1. Read the message
 
@@ -46,7 +46,7 @@ Done when every part of the ask has an answer backed by a cited source. A part w
 
 Write for a tester: plain language, short, the answer first, concrete steps or expected results where they help. Leave out code, file names and internal reasoning. For a real bug, thank him, confirm it, and say the user will look into it.
 
-Send in the Google Chat compose box with `browser_type`, then `browser_press_key` Enter. Enter sends, so separate lines with Shift+Enter. Then `browser_snapshot`.
+Send in the Google Chat compose box with `browser_type`, starting with `🤖 `, then `browser_press_key` Enter. Enter sends, so separate lines with Shift+Enter. Then `browser_snapshot`.
 
 Done when the snapshot shows the reply posted in the conversation.
 
